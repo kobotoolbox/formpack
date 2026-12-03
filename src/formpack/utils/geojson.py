@@ -41,7 +41,7 @@ def field_and_response_to_geometry(field, response):
         URIs thus cannot be mapped to GeoJSON geometries."
         """
 
-        point_components = geopoint_str.split(' ')
+        point_components = geopoint_str.split()
         if not 2 <= len(point_components) <= 4:
             raise FormPackGeoJsonError('Cannot parse coordinates')
         try:
