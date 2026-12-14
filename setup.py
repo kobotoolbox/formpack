@@ -8,7 +8,7 @@ requirements = [
     'jsonschema',
     'lxml',
     'pyquery',
-    'pyxform',
+    'pyxform>=4.5.0',
     'statistics',
     'XlsxWriter',
     'geojson-rewind',

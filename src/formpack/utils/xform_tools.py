@@ -3,7 +3,9 @@ import re
 
 from pyquery import PyQuery
 from pyxform.builder import create_survey_element_from_dict
+from pyxform.constants import SUPPORTED_SHEET_NAMES
 from pyxform.xls2json import workbook_to_json
+from pyxform.xls2json_backends import DefinitionData
 
 from .flatten_content import flatten_content
 
@@ -34,7 +36,7 @@ DATA_TYPE_ALIASES = (
 
 def formversion_pyxform(data):
     content = flatten_content(data)
-    imported_survey_json = workbook_to_json(content)
+    imported_survey_json = workbook_to_json(_get_definition_data(content))
     return create_survey_element_from_dict(imported_survey_json)
 
 
@@ -76,6 +78,24 @@ def parse_xml_to_data(xml_str):
     return parse_xmljson_to_data(xmljson)
 
 
+def move_untranslated_columns_first(rows):
+    """
+    Return `rows` with columns like `label` before columns like
+    `label::French (fr)`, and without empty cells.
+
+    pyxform >= 4 drops the translations of a row when the untranslated column
+    comes last, and fails when that column is empty.
+    """
+    return [
+        {
+            column: row[column]
+            for column in sorted(row, key=lambda column: ':' in column)
+            if row[column] is not None
+        }
+        for row in rows
+    ]
+
+
 def normalize_data_type(data_type):
     """
     Normalize spaces and aliases for field data types
@@ -91,3 +111,21 @@ def normalize_data_type(data_type):
             break
 
     return data_type
+
+
+def _get_definition_data(content):
+    """
+    Convert flattened content to the structure `workbook_to_json()` expects
+    """
+    sheets = {}
+    for sheet_name, rows in content.items():
+        key = sheet_name.lower()
+        if key not in SUPPORTED_SHEET_NAMES:
+            continue
+        sheets[key] = move_untranslated_columns_first(rows)
+        # Without explicit headers, pyxform guesses them from the first 100
+        # rows and rejects any column that appears later
+        sheets[f'{key}_header'] = [
+            {column: None for row in rows for column in row}
+        ]
+    return DefinitionData(sheet_names=list(content), **sheets)
