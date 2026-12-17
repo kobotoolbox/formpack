@@ -220,6 +220,7 @@ def _join_header_tokens(p_aliases):
     Turn the tuples used by pyxform 4 back into strings, e.g.
     `('bind', 'calculate')` -> `'bind::calculate'`
     """
+
     return {
         key: '::'.join(val) if isinstance(val, tuple) else val
         for key, val in p_aliases.items()

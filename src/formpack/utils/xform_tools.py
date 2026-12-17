@@ -86,6 +86,7 @@ def move_untranslated_columns_first(rows):
     pyxform >= 4 drops the translations of a row when the untranslated column
     comes last, and fails when that column is empty.
     """
+
     return [
         {
             column: row[column]
@@ -117,6 +118,7 @@ def _get_definition_data(content):
     """
     Convert flattened content to the structure `workbook_to_json()` expects
     """
+
     sheets = {}
     for sheet_name, rows in content.items():
         key = sheet_name.lower()
