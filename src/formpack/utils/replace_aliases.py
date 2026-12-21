@@ -189,6 +189,44 @@ KNOWN_TYPES = set(
 )
 
 
+# Spellings dropped from the alias tables of pyxform 4, which normalizes the
+# headers itself. Content stored by KPI can still use them.
+LEGACY_SETTINGS_HEADERS = {
+    'set form title': 'title',
+    'set form id': 'id_string',
+}
+LEGACY_SURVEY_HEADERS = {
+    'Label': 'label',
+    'Name': 'name',
+    'SMS Field': 'sms_field',
+    'SMS Option': 'sms_option',
+    'SMS Separator': 'sms_separator',
+    'SMS Allow Media': 'sms_allow_media',
+    'SMS Date Format': 'sms_date_format',
+    'SMS DateTime Format': 'sms_datetime_format',
+    'SMS Response': 'sms_response',
+    'Type': 'type',
+    'List_name': 'list_name',
+    'constraining message': 'bind::jr:constraintMsg',
+    'constraint message': 'bind::jr:constraintMsg',
+    'noAppErrorString': 'bind::jr:noAppErrorString',
+    'requiredMsg': 'bind::jr:requiredMsg',
+    'required message': 'bind::jr:requiredMsg',
+}
+
+
+def _join_header_tokens(p_aliases):
+    """
+    Turn the tuples used by pyxform 4 back into strings, e.g.
+    `('bind', 'calculate')` -> `'bind::calculate'`
+    """
+
+    return {
+        key: '::'.join(val) if isinstance(val, tuple) else val
+        for key, val in p_aliases.items()
+    }
+
+
 def _unpack_headers(p_aliases, fp_preferred):
     _aliases = p_aliases.copy().items()
     combined = dict(
@@ -208,7 +246,11 @@ formpack_preferred_settings_headers = {
     'form_id': 'id_string',
 }
 settings_header_columns = _unpack_headers(
-    pyxform_aliases.settings_header, formpack_preferred_settings_headers
+    {
+        **LEGACY_SETTINGS_HEADERS,
+        **_join_header_tokens(pyxform_aliases.settings_header),
+    },
+    formpack_preferred_settings_headers,
 )
 
 # this opts out of columns with '::' (except media columns)
@@ -227,7 +269,11 @@ formpack_preferred_survey_headers = {
     'bind::jr:noAppErrorString': 'no_app_error_string',
 }
 survey_header_columns = _unpack_headers(
-    pyxform_aliases.survey_header, formpack_preferred_survey_headers
+    {
+        **LEGACY_SURVEY_HEADERS,
+        **_join_header_tokens(pyxform_aliases.survey_header),
+    },
+    formpack_preferred_survey_headers,
 )
 
 
