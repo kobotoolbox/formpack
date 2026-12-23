@@ -3903,6 +3903,262 @@ class TestFormPackExport(unittest.TestCase):
             ('Italian', 'Italian', '0', '1'),
         ]
 
+    def test_geojson_and_kml_with_multiple_versions(self):
+        form = {
+            'title': 'Many versions',
+            'id_string': 'many_versions',
+            'versions': [
+                {
+                    'id_string': 'many_versions',
+                    'version': 'v1',
+                    'version_id_key': '__version__',
+                    'content': {
+                        'survey': [
+                            {'type': 'text', 'name': 'q1', 'label': 'Q1'},
+                            {
+                                'type': 'geopoint',
+                                'name': 'location_1',
+                                'label': 'Location 1',
+                            },
+                        ]
+                    },
+                },
+                {
+                    'id_string': 'many_versions',
+                    'version': 'v2',
+                    'version_id_key': '__version__',
+                    'content': {
+                        'survey': [
+                            {'type': 'text', 'name': 'q1', 'label': 'Q1'},
+                            {'name': 'group1', 'type': 'begin_group'},
+                            {
+                                'type': 'geopoint',
+                                'name': 'location_1',
+                                'label': 'Location 1',
+                            },
+                            {'type': 'end_group'},
+                            {
+                                'type': 'geopoint',
+                                'name': 'location_2',
+                                'label': 'Location 2',
+                            },
+                            {'type': 'text', 'name': 'q2', 'label': 'Q2'},
+                        ]
+                    },
+                },
+            ],
+        }
+        submission = {
+            '_uuid': 'sub-multi-geo-1',
+            'q1': 'answer1',
+            'location_1': '10.0 20.0 30.0 5.0',
+            'location_2': '40.0 50.0 60.0 5.0',
+            'q2': 'answer2',
+            '__version__': 'v1',
+            'meta/formVersions': 'v1 v2',
+        }
+
+        fp = FormPack(form['versions'], form['title'])
+        export = fp.export(versions=fp.versions.keys(), hierarchy_in_labels=True)
+
+        geojson_obj = json.loads(
+            ''.join(export.to_geojson([submission], flatten=True))
+        )
+        assert geojson_obj == {
+            'type': 'FeatureCollection',
+            'name': 'Many versions',
+            'features': [
+                {
+                    'type': 'Feature',
+                    'geometry': {
+                        'type': 'Point',
+                        'coordinates': [20.0, 10.0, 30.0],
+                    },
+                    'properties': {'q1': 'answer1', 'q2': 'answer2'},
+                },
+                {
+                    'type': 'Feature',
+                    'geometry': {
+                        'type': 'Point',
+                        'coordinates': [50.0, 40.0, 60.0],
+                    },
+                    'properties': {'q1': 'answer1', 'q2': 'answer2'},
+                },
+            ],
+        }
+
+        kml_str = ''.join(export.to_kml([submission], flatten=True))
+        root = ET.fromstring(kml_str)
+        namespace = {'kml': 'http://earth.google.com/kml/2.2'}
+        placemarks = root.findall('.//kml:Placemark', namespace)
+        assert len(placemarks) == 2
+        for placemark in placemarks:
+            description = placemark.find('kml:description', namespace)
+            assert 'Survey Instance: sub-multi-geo-1' in description.text
+            data_items = {
+                data_el.get('name'): data_el.find('kml:value', namespace).text
+                for data_el in placemark.findall(
+                    'kml:ExtendedData/kml:Data', namespace
+                )
+            }
+            assert data_items == {'q1': 'answer1', 'q2': 'answer2'}
+
+    def test_child_repeat_moved_to_root_preserves_parent_link(self):
+        form = {
+            'title': 'Many versions',
+            'id_string': 'many_versions',
+            'versions': [
+                {
+                    'id_string': 'many_versions',
+                    'version': 'v1',
+                    'version_id_key': '__version__',
+                    'content': {
+                        'survey': [
+                            {'name': 'p', 'type': 'begin_repeat'},
+                            {'name': 'pq', 'type': 'text'},
+                            {'name': 'c', 'type': 'begin_repeat'},
+                            {'name': 'cq', 'type': 'text'},
+                            {'type': 'end_repeat'},
+                            {'type': 'end_repeat'},
+                        ]
+                    },
+                },
+                {
+                    'id_string': 'many_versions',
+                    'version': 'v2',
+                    'version_id_key': '__version__',
+                    'content': {
+                        'survey': [
+                            {'name': 'q_top', 'type': 'text'},
+                            {'name': 'p', 'type': 'begin_repeat'},
+                            {'name': 'pq', 'type': 'text'},
+                            {'type': 'end_repeat'},
+                            {'name': 'c', 'type': 'begin_repeat'},
+                            {'name': 'cq', 'type': 'text'},
+                            {'type': 'end_repeat'},
+                        ]
+                    },
+                },
+            ],
+        }
+        submission = {
+            '_uuid': str(uuid.uuid4()),
+            'q_top': 'top answer',
+            'p': [
+                {
+                    'p/pq': 'parent 1',
+                    'p/c': [
+                        {'p/c/cq': 'child 1a'},
+                        {'p/c/cq': 'child 1b'},
+                    ],
+                },
+                {
+                    'p/pq': 'parent 2',
+                    'p/c': [
+                        {'p/c/cq': 'child 2a'},
+                    ],
+                },
+            ],
+            'c': [
+                {'c/cq': 'root child'},
+            ],
+            '__version__': 'v1',
+            'meta/formVersions': 'v1 v2',
+        }
+
+        fp = FormPack(form['versions'], form['title'])
+        export = fp.export(versions=fp.versions.keys())
+        result = export.to_dict([submission])
+        assert dict(result) == {
+            'Many versions': {
+                'fields': ['q_top', '_index'],
+                'data': [['top answer', 1]],
+            },
+            'p': {
+                'fields': ['pq', '_index', '_parent_table_name', '_parent_index'],
+                'data': [
+                    ['parent 1', 1, 'Many versions', 1],
+                    ['parent 2', 2, 'Many versions', 1],
+                ],
+            },
+            'c': {
+                'fields': ['cq', '_parent_table_name', '_parent_index'],
+                'data': [
+                    ['child 1a', 'p', 1],
+                    ['child 1b', 'p', 1],
+                    ['child 2a', 'p', 2],
+                    ['root child', 'Many versions', 1],
+                ],
+            },
+        }
+
+    def test_filter_fields_with_moved_question_across_versions(self):
+        form = {
+            'title': 'Many versions',
+            'id_string': 'many_versions',
+            'versions': [
+                {
+                    'id_string': 'many_versions',
+                    'version': 'v1',
+                    'version_id_key': '__version__',
+                    'content': {
+                        'survey': [
+                            {'type': 'text', 'name': 'q1'},
+                            {'type': 'text', 'name': 'q_other'},
+                        ]
+                    },
+                },
+                {
+                    'id_string': 'many_versions',
+                    'version': 'v2',
+                    'version_id_key': '__version__',
+                    'content': {
+                        'survey': [
+                            {'name': 'group1', 'type': 'begin_group'},
+                            {'type': 'text', 'name': 'q1'},
+                            {'type': 'end_group'},
+                            {'type': 'text', 'name': 'q_other'},
+                        ]
+                    },
+                },
+                {
+                    'id_string': 'many_versions',
+                    'version': 'v3',
+                    'version_id_key': '__version__',
+                    'content': {
+                        'survey': [
+                            {'name': 'group2', 'type': 'begin_group'},
+                            {'type': 'text', 'name': 'q1'},
+                            {'type': 'end_group'},
+                            {'type': 'text', 'name': 'q_other'},
+                        ]
+                    },
+                },
+            ],
+        }
+        submissions = [
+            {'q1': 'ans_v1', 'q_other': 'other1', '__version__': 'v1'},
+            {
+                'group1/q1': 'ans_v2',
+                'q_other': 'other2',
+                '__version__': 'v1',
+                'meta/formVersions': 'v1 v2',
+            },
+            {'group2/q1': 'ans_v3', 'q_other': 'other3', '__version__': 'v3'},
+        ]
+
+        fp = FormPack(form['versions'], form['title'])
+        export = fp.export(
+            versions=fp.versions.keys(), filter_fields=['group2/q1']
+        )
+        result = export.to_dict(submissions)
+        assert dict(result) == {
+            'Many versions': {
+                'fields': ['q1'],
+                'data': [['ans_v1'], ['ans_v2'], ['ans_v3']],
+            }
+        }
+
 
 @ddt
 class TestCreateSyntheticVersion(unittest.TestCase):

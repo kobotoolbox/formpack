@@ -104,6 +104,7 @@ class Export:
             item = re.sub(r'^_supplementalDetails/', '', item)
             _filter_fields.append(item)
         self.filter_fields = _filter_fields
+        self._filtered_field_paths = set()
 
         # If some fields need to be arbitrarily copied, add them
         # to the first section
@@ -173,7 +174,7 @@ class Export:
         order of `FormPack` versions.
         """
 
-        version_id_list = submission.get('meta/formVersions', '').split(' ')
+        version_id_list = (submission.get('meta/formVersions') or '').split(' ')
         versions = [
             v
             for version_id in version_id_list
@@ -243,6 +244,24 @@ class Export:
 
         return get_first_occurrence(all_sections.values())
 
+    def _get_top_section_for_submission(self, submission):
+        versions = self.get_versions_for_submission(submission)
+        if not versions:
+            version = self.get_version_for_submission(submission)
+            if not version:
+                return None
+            versions = [version]
+        version_ids = tuple(v.id for v in versions)
+        if existing_section := self.top_section_by_version_combination.get(
+            version_ids
+        ):
+            return existing_section
+        merged_section_tree = self.create_synthetic_version(versions)
+        self.top_section_by_version_combination[version_ids] = (
+            merged_section_tree
+        )
+        return merged_section_tree
+
     def parse_one_submission(self, submission, version=None):
         """
         Parse a single submission and return a formatted 'chunks' structure;
@@ -257,29 +276,12 @@ class Export:
         if version:
             section = get_first_occurrence(version.sections.values())
             return self.format_one_submission([form_submission.data], section)
-        versions = self.get_versions_for_submission(submission)
-        if not versions:
-            version = self.get_version_for_submission(submission)
-            if not version:
-                # TODO: somehow include this submission anyway; see
-                # https://github.com/kobotoolbox/formpack/issues/164
-                return None
-            versions = [version]
-        version_ids = tuple(v.id for v in versions)
-        if existing_section := self.top_section_by_version_combination.get(
-            version_ids
-        ):
-            return self.format_one_submission(
-                [form_submission.data], existing_section
-            )
-        merged_section_tree = self.create_synthetic_version(versions)
-
-        self.top_section_by_version_combination[version_ids] = (
-            merged_section_tree
-        )
-        return self.format_one_submission(
-            [form_submission.data], merged_section_tree
-        )
+        top_section = self._get_top_section_for_submission(submission)
+        if not top_section:
+            # TODO: somehow include this submission anyway; see
+            # https://github.com/kobotoolbox/formpack/issues/164
+            return None
+        return self.format_one_submission([form_submission.data], top_section)
 
     def parse_submissions(self, submissions):
         """
@@ -362,11 +364,20 @@ class Export:
                 for field in all_fields
                 if field.path in self.filter_fields
             ]
+            self._filtered_field_paths = {
+                path
+                for field in all_fields
+                for path in (field.path, *field.previous_xpaths)
+            }
 
         # Collect all the sections regardless if they contain any fields
         all_sections = {}
+        sections_with_children = set()
         for version in self.versions.values():
             all_sections.update(version.sections)
+            for section_name, section in version.sections.items():
+                if section.children:
+                    sections_with_children.add(section_name)
 
         # {section: [field_object, field_object, …], …}
         # {section: [field_label, field_label, …], …}
@@ -393,7 +404,7 @@ class Export:
         for section_name, section in all_sections.items():
             # Append optional additional fields
             auto_field_names = auto_fields[section_name] = []
-            if section.children or self.force_index:
+            if section_name in sections_with_children or self.force_index:
                 auto_field_names.append('_index')
 
             if section.parent:
@@ -451,6 +462,7 @@ class Export:
         submission,
         current_section,
         attachments=None,
+        parent_section=None,
     ):
 
         # 'current_section' is the name of what will become sheets in xls.
@@ -520,7 +532,9 @@ class Export:
         # carry on as usual
         if self.filter_fields:
             _fields = tuple(
-                field for field in _fields if field.path in self.filter_fields
+                field
+                for field in _fields
+                if field.path in self._filtered_field_paths
             )
 
         # 'rows' will contain all the formatted entries for the current
@@ -597,10 +611,11 @@ class Export:
                 row['_index'] = _indexes[_section_name]
 
             if '_parent_table_name' in row:
-                row['_parent_table_name'] = current_section.parent.name
+                actual_parent = parent_section or current_section.parent
+                row['_parent_table_name'] = actual_parent.name
                 row['_parent_index'] = _indexes[row['_parent_table_name']]
                 extra_mapping_values = self.__get_extra_mapping_values(
-                    current_section.parent
+                    actual_parent
                 )
                 if extra_mapping_values:
                     for extra_mapping_field in self.copy_field_names:
@@ -627,6 +642,7 @@ class Export:
                         nested_data,
                         child_section,
                         attachments=attachments,
+                        parent_section=current_section,
                     )
                     for key, value in iter(chunk.items()):
                         if key in chunks:
@@ -809,17 +825,23 @@ class Export:
                     yield comma_newline + feature_array_preamble
 
             # We need direct access to the field objects (available inside the
-            # version) and the unformatted submission data
-            version = self.get_version_for_submission(submission)
-            formatted_chunks = self.parse_one_submission(submission, version)
+            # resolved top section) and the unformatted submission data
+            top_section = self._get_top_section_for_submission(submission)
+            if not top_section:
+                continue
+            formatted_chunks = self.parse_one_submission(submission)
             if not formatted_chunks:
                 continue
 
-            all_fields = version.sections[first_section_name].fields.values()
+            all_fields = top_section.fields.values()
             all_geo_fields = [
                 f for f in all_fields if f.data_type in GEO_TYPES
             ]
-            all_geo_field_names = [f.name for f in all_geo_fields]
+            all_geo_field_names = {
+                name
+                for f in all_geo_fields
+                for name in f.get_value_names()
+            }
 
             all_geo_field_labels = []
             for field in all_geo_fields:
@@ -840,9 +862,8 @@ class Export:
 
                 rows = formatted_chunks[first_section_name]
                 for row in rows:
-                    try:
-                        geo_response = submission[geo_field.path]
-                    except KeyError:
+                    geo_response = geo_field.get_value_from_entry(submission)
+                    if geo_response is None:
                         # Discard submissions with missing geo data
                         continue
                     try:
@@ -864,7 +885,8 @@ class Export:
                         # it's unnecessary to repeat in the Feature's
                         # properties. Also skip over fields that are blank
                         if (
-                            label in all_geo_field_names
+                            name in all_geo_field_names
+                            or label in all_geo_field_names
                             or label in all_geo_field_labels
                             or not row_value
                         ):
@@ -1233,12 +1255,14 @@ class Export:
         self.reset()
 
         for submission in submissions:
-            version = self.get_version_for_submission(submission)
-            formatted_chunks = self.parse_one_submission(submission, version)
+            top_section = self._get_top_section_for_submission(submission)
+            if not top_section:
+                continue
+            formatted_chunks = self.parse_one_submission(submission)
             if not formatted_chunks:
                 continue
 
-            all_fields = version.sections[first_section_name].fields.values()
+            all_fields = top_section.fields.values()
             all_geo_fields = [
                 field for field in all_fields if field.data_type in GEO_TYPES
             ]
@@ -1254,10 +1278,12 @@ class Export:
 
             for geo_field in all_geo_fields:
                 for _row in rows:
+                    geo_response = geo_field.get_value_from_entry(submission)
+                    if geo_response is None:
+                        continue
                     try:
-                        geo_response = submission[geo_field.path]
                         field_and_response_to_geometry(geo_field, geo_response)
-                    except (KeyError, FormPackGeoJsonError, RuntimeError):
+                    except (FormPackGeoJsonError, RuntimeError):
                         continue
                     survey_instances.append(survey_instance)
 
