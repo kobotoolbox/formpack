@@ -6,6 +6,8 @@ from formpack.utils.replace_aliases import (
     replace_aliases,
     dealias_type,
     kobo_specific_sub,
+    settings_header_columns,
+    survey_header_columns,
 )
 
 
@@ -186,3 +188,69 @@ def test_kobo_specific_names_handle_n_and_m_dash():
     assert kobo_specific_sub('kobo—something') == 'kobo--something'
     # normal
     assert kobo_specific_sub('kobo--something') == 'kobo--something'
+
+
+def test_survey_header_aliases():
+    expected = {
+        'Label': 'label',
+        'List_name': 'list_name',
+        'Name': 'name',
+        'SMS Allow Media': 'sms_allow_media',
+        'SMS Date Format': 'sms_date_format',
+        'SMS DateTime Format': 'sms_datetime_format',
+        'SMS Field': 'sms_field',
+        'SMS Option': 'sms_option',
+        'SMS Response': 'sms_response',
+        'SMS Separator': 'sms_separator',
+        'Type': 'type',
+        'audio': 'media::audio',
+        'big-image': 'media::big-image',
+        'bind::calculate': 'calculation',
+        'bind::constraint': 'constraint',
+        'bind::jr:constraintMsg': 'constraint_message',
+        'bind::jr:noAppErrorString': 'no_app_error_string',
+        'bind::jr:requiredMsg': 'required_message',
+        'bind::readonly': 'read_only',
+        'bind::relevant': 'relevant',
+        'bind::required': 'required',
+        'body': 'control',
+        'calculate': 'calculation',
+        'caption': 'label',
+        'command': 'type',
+        'compact_tag': 'instance::odk:tag',
+        'constraining message': 'constraint_message',
+        'constraint message': 'constraint_message',
+        'control::appearance': 'appearance',
+        'control::autoplay': 'autoplay',
+        'control::jr:count': 'repeat_count',
+        'control::rows': 'rows',
+        'count': 'repeat_count',
+        'image': 'media::image',
+        'jr:count': 'repeat_count',
+        'noAppErrorString': 'no_app_error_string',
+        'readonly': 'read_only',
+        'relevance': 'relevant',
+        'required message': 'required_message',
+        'requiredMsg': 'required_message',
+        'save_to': 'bind::entities:saveto',
+        'tag': 'name',
+        'value': 'name',
+        'video': 'media::video',
+    }
+    for alias, column in expected.items():
+        assert survey_header_columns[alias] == column
+    assert all(isinstance(val, str) for val in survey_header_columns.values())
+
+
+def test_settings_header_aliases():
+    expected = {
+        'form_id': 'id_string',
+        'set form id': 'id_string',
+        'set form title': 'form_title',
+        'title': 'form_title',
+    }
+    for alias, column in expected.items():
+        assert settings_header_columns[alias] == column
+    assert all(
+        isinstance(val, str) for val in settings_header_columns.values()
+    )

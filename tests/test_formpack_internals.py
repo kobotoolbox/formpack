@@ -4,6 +4,7 @@ from copy import deepcopy
 
 import pytest
 import pyxform
+from lxml import etree
 
 from formpack import FormPack, constants
 from .fixtures import build_fixture
@@ -97,6 +98,104 @@ def test_to_xml_omits_empty_group_labels():
     assert '''<label ref="jr:itext('/data/group1:label')"/>''' not in xml
     assert '''<label ref="jr:itext('/data/group2:label')"/>''' not in xml
     assert '''<label ref="jr:itext('/data/group2/group3:label')"/>''' not in xml
+
+
+def test_to_xml_accepts_columns_appearing_after_100_rows():
+    survey = [
+        {'type': 'text', 'name': f'q{i}', 'label': [f'Q{i}']}
+        for i in range(101)
+    ]
+    survey.append(
+        {'type': 'text', 'name': 'last', 'label': ['Last'], 'hint': ['A hint']}
+    )
+    fp = FormPack(
+        {
+            'content': {
+                'survey': survey,
+                'translations': [None],
+                'translated': ['label', 'hint'],
+            }
+        },
+        id_string='late_column',
+    )
+    assert '<hint>A hint</hint>' in fp[0].to_xml()
+
+
+def test_to_xml_keeps_languages_when_one_is_unnamed():
+    def get_xml(**question):
+        return FormPack(
+            {
+                'content': {
+                    'survey': [{'type': 'text', 'name': 'q1', **question}],
+                    'translations': ['English (en)', 'French (fr)', None],
+                    'translated': list(question),
+                }
+            },
+            id_string='unnamed_language',
+        )[0].to_xml()
+
+    xml = get_xml(label=['Hello', 'Bonjour', 'Hola'])
+    for label in ('Hello', 'Bonjour', 'Hola'):
+        assert f'<value>{label}</value>' in xml
+
+    # Some questions may not be translated in the unnamed language
+    xml = get_xml(label=['Hello', 'Bonjour', None], hint=[None, None, 'Hint'])
+    for label in ('Hello', 'Bonjour'):
+        assert f'<value>{label}</value>' in xml
+    assert '<hint>Hint</hint>' in xml
+
+
+def test_to_xml_with_reference_geometry():
+    fp = FormPack(
+        {
+            'content': {
+                'survey': [
+                    {
+                        'type': 'geopoint',
+                        'name': 'point',
+                        'label': ['Point'],
+                        'parameters': 'reference-geometry=regions',
+                    },
+                    {
+                        'type': 'begin_repeat',
+                        'name': 'buildings',
+                        'label': ['Buildings'],
+                    },
+                    {
+                        'type': 'geoshape',
+                        'name': 'shape',
+                        'label': ['Shape'],
+                        'parameters': 'reference-geometry=${buildings}',
+                    },
+                    {'type': 'end_repeat'},
+                ],
+                'choices': [
+                    {
+                        'list_name': 'regions',
+                        'name': 'r1',
+                        'label': ['Region 1'],
+                        'geometry': '1.0 2.0 0 0',
+                    },
+                ],
+                'translations': [None],
+                'translated': ['label'],
+            }
+        },
+        id_string='reference_geometry',
+    )
+    root = etree.fromstring(fp[0].to_xml().encode())
+
+    def get_nodeset(xpath):
+        (itemset,) = root.xpath(
+            f'//*[local-name()="input"][@ref="{xpath}"]'
+            '/*[local-name()="itemset"]'
+        )
+        return itemset.get('nodeset')
+
+    assert get_nodeset('/data/point') == "instance('regions')/root/item"
+    assert get_nodeset('/data/buildings/shape') == (
+        "/data/buildings[./geometry != '']"
+    )
 
 
 from formpack.schema.datadef import FormGroup
