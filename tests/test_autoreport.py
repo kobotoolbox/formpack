@@ -707,6 +707,7 @@ class TestAutoReport(unittest.TestCase):
         Disaggregating should treat an invalid response to a numeric question
         as if no response was provided, the same way the plain report does
         """
+
         title = 'Numbers by site'
         schemas = [
             {
