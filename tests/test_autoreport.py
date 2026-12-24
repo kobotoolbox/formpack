@@ -701,3 +701,69 @@ class TestAutoReport(unittest.TestCase):
         ]
         for i, stat in enumerate(stats):
             assert stat == expected[i]
+
+    def test_disaggregate_with_invalid_values_for_numeric_fields(self):
+        """
+        Disaggregating should treat an invalid response to a numeric question
+        as if no response was provided, the same way the plain report does
+        """
+        title = 'Numbers by site'
+        schemas = [
+            {
+                'content': {
+                    'survey': [
+                        {
+                            'type': 'select_one',
+                            'select_from_list_name': 'sites',
+                            'name': 'site',
+                            'label': 'Site',
+                        },
+                        {
+                            'type': 'integer',
+                            'name': 'the_integer',
+                            'label': 'Enter an integer!',
+                        },
+                        {
+                            'type': 'decimal',
+                            'name': 'the_decimal',
+                            'label': 'Enter a decimal!',
+                        },
+                    ],
+                    'choices': [
+                        {'list_name': 'sites', 'name': 'north', 'label': 'N'},
+                        {'list_name': 'sites', 'name': 'south', 'label': 'S'},
+                    ],
+                }
+            }
+        ]
+        valid_submissions = [
+            {'site': 'north', 'the_integer': '10', 'the_decimal': '1.5'},
+            {'site': 'north', 'the_integer': '20', 'the_decimal': '2.5'},
+            {'site': 'south', 'the_integer': '30', 'the_decimal': '3.5'},
+        ]
+        invalid_submissions = [
+            {'site': 'north', 'the_integer': 'oops!', 'the_decimal': 'nan'},
+            {'site': 'south', 'the_integer': '1 2', 'the_decimal': 'Inf'},
+            {'site': 'south', 'the_integer': 'None', 'the_decimal': '-Inf'},
+        ]
+        blank_submissions = [
+            {'site': submission['site']} for submission in invalid_submissions
+        ]
+
+        def get_stats(submissions):
+            report = FormPack(schemas, title).autoreport()
+            stats = report.get_stats(submissions, split_by='site')
+            assert stats.submissions_count == len(submissions)
+            return {name: stat for _, name, stat in stats}
+
+        stats = get_stats(valid_submissions + invalid_submissions)
+
+        assert stats == get_stats(valid_submissions + blank_submissions)
+        assert stats['the_integer']['provided'] == 3
+        assert stats['the_decimal']['provided'] == 3
+        integer_values = dict(stats['the_integer']['values'])
+        assert integer_values['north']['mean'] == 15
+        assert integer_values['south']['mean'] == 30
+        decimal_values = dict(stats['the_decimal']['values'])
+        assert decimal_values['north']['mean'] == 2.0
+        assert decimal_values['south']['mean'] == 3.5

@@ -158,7 +158,12 @@ class AutoReport:
                     raw_value = entry.get(field.path)
 
                     if raw_value is not None:
-                        values = field.parse_values(raw_value)
+                        try:
+                            values = list(field.parse_values(raw_value))
+                        except ValueError as e:
+                            logging.warning(str(e), exc_info=True)
+                            # Treat the bad value as a blank response
+                            values = (None,)
                     else:
                         values = (None,)
 
