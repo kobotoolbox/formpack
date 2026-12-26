@@ -595,6 +595,26 @@ class TestAutoReport(unittest.TestCase):
                 assert percentage_responses == frequency_responses
                 assert percentage_responses[-1] == '...'
 
+    def test_repeat_at_question_path_counts_as_blank(self):
+        title, schemas, submissions = build_fixture('auto_report')
+        report = FormPack(schemas, title).autoreport()
+
+        def metrics(path, value, split_by):
+            entries = [dict(submissions[0], **{path: value}), *submissions[1:]]
+            stats = report.get_stats(entries, split_by=split_by)
+            assert stats.submissions_count == len(entries)
+            return {field.name: data for field, _, data in stats}
+
+        for path, split_by in [
+            ('restaurant_name', None),
+            ('restaurant_name', 'when'),
+            ('when', 'when'),
+        ]:
+            with self.subTest(path=path, split_by=split_by):
+                expected = metrics(path, None, split_by)
+                actual = metrics(path, [{'item': 'example'}], split_by)
+                assert actual == expected
+
     def test_stats_with_non_numeric_value_for_numeric_field(self):
         """
         A string response to an integer question, for example, should not cause

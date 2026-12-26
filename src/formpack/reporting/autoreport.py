@@ -50,6 +50,12 @@ class AutoReport:
         version_id = submission.get(version_id_key)
         return version_id
 
+    @staticmethod
+    def _question_value(entry, field):
+        # Another form version may have a repeat at this question's path.
+        value = entry.get(field.path)
+        return None if isinstance(value, list) else value
+
     def _calculate_stats(self, submissions, fields, versions, lang):
 
         metrics = {field.name: OrderedCounter() for field in fields}
@@ -71,7 +77,7 @@ class AutoReport:
             for field in fields:
                 if field.has_stats:
                     counter = metrics[field.name]
-                    raw_value = entry.get(field.path)
+                    raw_value = self._question_value(entry, field)
                     if raw_value is not None:
                         try:
                             values = list(field.parse_values(raw_value))
@@ -146,16 +152,14 @@ class AutoReport:
 
             # TODO: do we really need FormSubmission ?
 
-            # since we are going to pop one entry, we make a copy
-            # of it to avoid side effect
-            entry = dict(FormSubmission(sbmssn).data)
-            splitter = entry.pop(split_by_field.path, None)
+            entry = FormSubmission(sbmssn).data
+            splitter = self._question_value(entry, split_by_field)
 
             for field in fields:
 
                 if field.has_stats:
 
-                    raw_value = entry.get(field.path)
+                    raw_value = self._question_value(entry, field)
 
                     if raw_value is not None:
                         values = field.parse_values(raw_value)
