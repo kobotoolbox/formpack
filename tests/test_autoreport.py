@@ -602,7 +602,7 @@ class TestAutoReport(unittest.TestCase):
         def metrics(path, value, split_by):
             entries = [dict(submissions[0], **{path: value}), *submissions[1:]]
             stats = report.get_stats(entries, split_by=split_by)
-            self.assertEqual(stats.submissions_count, len(entries))
+            assert stats.submissions_count == len(entries)
             return {field.name: data for field, _, data in stats}
 
         for path, split_by in [
@@ -611,10 +611,9 @@ class TestAutoReport(unittest.TestCase):
             ('when', 'when'),
         ]:
             with self.subTest(path=path, split_by=split_by):
-                self.assertEqual(
-                    metrics(path, [{'item': 'example'}], split_by),
-                    metrics(path, None, split_by),
-                )
+                expected = metrics(path, None, split_by)
+                actual = metrics(path, [{'item': 'example'}], split_by)
+                assert actual == expected
 
     def test_stats_with_non_numeric_value_for_numeric_field(self):
         """
